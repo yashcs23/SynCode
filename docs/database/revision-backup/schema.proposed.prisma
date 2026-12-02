@@ -1,0 +1,492 @@
+generator client {
+  provider = "prisma-client"
+  output   = "./generated/prisma-client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum ThemePreference {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum MembershipRole {
+  OWNER
+  EDITOR
+  MEMBER
+  VIEWER
+}
+
+enum MembershipStatus {
+  ACTIVE
+  LEFT
+  REMOVED
+}
+
+enum RoomVisibility {
+  PRIVATE
+  LINK
+}
+
+enum RoomStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum DocumentSnapshotKind {
+  CHECKPOINT
+  RESTORE
+}
+
+enum RoomActivityType {
+  ROOM_CREATED
+  ROOM_ARCHIVED
+  MEMBER_JOINED
+  MEMBER_LEFT
+  MEMBER_REMOVED
+  MEMBER_ROLE_CHANGED
+  INVITATION_CREATED
+  JOIN_CODE_ROTATED
+  DOCUMENT_SNAPSHOT_CREATED
+  CHALLENGE_CREATED
+  SUBMISSION_CREATED
+  PREDICTION_ROUND_SCORED
+}
+
+enum ChallengeStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ExecutionStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  TIMED_OUT
+  CANCELLED
+}
+
+enum TestOutcome {
+  PASS
+  FAIL
+  ERROR
+  SKIPPED
+}
+
+enum PredictionRoundStatus {
+  OPEN
+  LOCKED
+  SCORED
+  VOID
+}
+
+enum PredictionOutcome {
+  PASS
+  FAIL
+}
+
+model User {
+  id                       String                 @id @default(uuid()) @db.Uuid
+  email                    String?                @unique @db.VarChar(320)
+  username                 String?                @unique @db.VarChar(32)
+  displayName              String                 @db.VarChar(80)
+  avatarUrl                String?                @db.VarChar(2048)
+  bio                      String?                @db.VarChar(500)
+  status                   UserStatus             @default(ACTIVE)
+  deletedAt                DateTime?              @db.Timestamptz(6)
+  createdAt                DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime               @updatedAt @db.Timestamptz(6)
+  credential               PasswordCredential?
+  sessions                 UserSession[]
+  passwordResetTokens      PasswordResetToken[]
+  preferences              UserPreference?
+  createdRooms             Room[]                 @relation("RoomCreator")
+  memberships              RoomMembership[]       @relation("MembershipUser")
+  sentInvitations          RoomInvitation[]       @relation("InvitationSender")
+  receivedInvitations      RoomInvitation[]       @relation("InvitationRecipient")
+  createdJoinCodes         RoomJoinCode[]         @relation("JoinCodeCreator")
+  documentSnapshots        RoomDocumentSnapshot[] @relation("SnapshotCreator")
+  roomActivities           RoomActivity[]         @relation("ActivityActor")
+  targetedRoomActivities   RoomActivity[]         @relation("ActivityTarget")
+  roomMessages             RoomMessage[]          @relation("MessageAuthor")
+  createdChallenges        Challenge[]            @relation("ChallengeCreator")
+  createdChallengeVersions ChallengeVersion[]     @relation("ChallengeVersionCreator")
+  submissions              CodeSubmission[]       @relation("SubmissionAuthor")
+}
+
+model PasswordCredential {
+  userId            String   @id @db.Uuid
+  passwordHash      String   @db.VarChar(255)
+  passwordUpdatedAt DateTime @default(now()) @db.Timestamptz(6)
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique @db.Char(64)
+  expiresAt  DateTime  @db.Timestamptz(6)
+  revokedAt  DateTime? @db.Timestamptz(6)
+  lastSeenAt DateTime? @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model PasswordResetToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tokenHash  String    @unique @db.Char(64)
+  expiresAt  DateTime  @db.Timestamptz(6)
+  consumedAt DateTime? @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model UserPreference {
+  userId                 String          @id @db.Uuid
+  theme                  ThemePreference @default(SYSTEM)
+  editorFontSize         Int             @default(14)
+  editorTabSize          Int             @default(2)
+  editorLineNumbers      Boolean         @default(true)
+  notifyRoomInvitations  Boolean         @default(true)
+  notifyChallengeUpdates Boolean         @default(true)
+  notifyProductUpdates   Boolean         @default(false)
+  createdAt              DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime        @updatedAt @db.Timestamptz(6)
+  user                   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Room {
+  id          String           @id @default(uuid()) @db.Uuid
+  name        String           @db.VarChar(80)
+  description String?          @db.VarChar(500)
+  visibility  RoomVisibility   @default(PRIVATE)
+  status      RoomStatus       @default(ACTIVE)
+  createdById String           @db.Uuid
+  createdAt   DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime         @updatedAt @db.Timestamptz(6)
+  archivedAt  DateTime?        @db.Timestamptz(6)
+  createdBy   User             @relation("RoomCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  memberships RoomMembership[]
+  invitations RoomInvitation[]
+  joinCodes   RoomJoinCode[]
+  documents   RoomDocument[]
+  activities  RoomActivity[]
+  messages    RoomMessage[]
+  challenges  Challenge[]
+  submissions CodeSubmission[]
+
+  @@index([status, createdAt])
+  @@index([createdById, createdAt])
+  @@index([visibility, status])
+}
+
+model RoomMembership {
+  id           String           @id @default(uuid()) @db.Uuid
+  roomId       String           @db.Uuid
+  userId       String           @db.Uuid
+  role         MembershipRole   @default(MEMBER)
+  status       MembershipStatus @default(ACTIVE)
+  invitationId String?          @unique @db.Uuid
+  joinCodeId   String?          @db.Uuid
+  joinedAt     DateTime         @default(now()) @db.Timestamptz(6)
+  leftAt       DateTime?        @db.Timestamptz(6)
+  room         Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user         User             @relation("MembershipUser", fields: [userId], references: [id], onDelete: Restrict)
+  invitation   RoomInvitation?  @relation(fields: [invitationId], references: [id], onDelete: SetNull)
+  joinCode     RoomJoinCode?    @relation(fields: [joinCodeId], references: [id], onDelete: SetNull)
+
+  @@unique([roomId, userId])
+  @@index([roomId, status, joinedAt])
+  @@index([userId, status])
+}
+
+model RoomInvitation {
+  id            String           @id @default(uuid()) @db.Uuid
+  roomId        String           @db.Uuid
+  invitedById   String           @db.Uuid
+  invitedUserId String?          @db.Uuid
+  invitedEmail  String?          @db.VarChar(320)
+  tokenHash     String?          @unique @db.Char(64)
+  status        InvitationStatus @default(PENDING)
+  expiresAt     DateTime         @db.Timestamptz(6)
+  acceptedAt    DateTime?        @db.Timestamptz(6)
+  revokedAt     DateTime?        @db.Timestamptz(6)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(6)
+  room          Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  invitedBy     User             @relation("InvitationSender", fields: [invitedById], references: [id], onDelete: Restrict)
+  invitedUser   User?            @relation("InvitationRecipient", fields: [invitedUserId], references: [id], onDelete: SetNull)
+  membership    RoomMembership?
+
+  @@index([roomId, status, expiresAt])
+  @@index([invitedUserId, status])
+  @@index([invitedEmail, status])
+}
+
+model RoomJoinCode {
+  id          String           @id @default(uuid()) @db.Uuid
+  roomId      String           @db.Uuid
+  createdById String           @db.Uuid
+  tokenHash   String           @unique @db.Char(64)
+  expiresAt   DateTime?        @db.Timestamptz(6)
+  revokedAt   DateTime?        @db.Timestamptz(6)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(6)
+  room        Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdBy   User             @relation("JoinCodeCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  memberships RoomMembership[]
+
+  @@index([roomId, revokedAt, expiresAt])
+}
+
+model RoomDocument {
+  id          String                 @id @default(uuid()) @db.Uuid
+  roomId      String                 @db.Uuid
+  documentKey String                 @db.VarChar(80)
+  title       String                 @db.VarChar(120)
+  languageId  String?                @db.Uuid
+  createdAt   DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime               @updatedAt @db.Timestamptz(6)
+  room        Room                   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  language    ProgrammingLanguage?   @relation(fields: [languageId], references: [id], onDelete: Restrict)
+  snapshots   RoomDocumentSnapshot[]
+  submissions CodeSubmission[]
+
+  @@unique([roomId, documentKey])
+  @@index([roomId, updatedAt])
+}
+
+model RoomDocumentSnapshot {
+  id              String               @id @default(uuid()) @db.Uuid
+  documentId      String               @db.Uuid
+  sequence        Int
+  kind            DocumentSnapshotKind @default(CHECKPOINT)
+  snapshotData    Bytes                @db.ByteA
+  stateVector     Bytes?               @db.ByteA
+  checksum        String               @db.Char(64)
+  createdByUserId String?              @db.Uuid
+  createdAt       DateTime             @default(now()) @db.Timestamptz(6)
+  document        RoomDocument         @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdBy       User?                @relation("SnapshotCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([documentId, sequence])
+  @@index([documentId, createdAt])
+}
+
+model RoomActivity {
+  id           String           @id @default(uuid()) @db.Uuid
+  roomId       String           @db.Uuid
+  actorUserId  String?          @db.Uuid
+  targetUserId String?          @db.Uuid
+  type         RoomActivityType
+  details      Json?
+  createdAt    DateTime         @default(now()) @db.Timestamptz(6)
+  room         Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  actor        User?            @relation("ActivityActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  targetUser   User?            @relation("ActivityTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([roomId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+model RoomMessage {
+  id           String    @id @default(uuid()) @db.Uuid
+  roomId       String    @db.Uuid
+  authorUserId String?   @db.Uuid
+  body         String?   @db.Text
+  editedAt     DateTime? @db.Timestamptz(6)
+  deletedAt    DateTime? @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
+  room         Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  author       User?     @relation("MessageAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
+
+  @@index([roomId, createdAt])
+  @@index([authorUserId, createdAt])
+}
+
+model ProgrammingLanguage {
+  id                String           @id @default(uuid()) @db.Uuid
+  key               String           @unique @db.VarChar(40)
+  displayName       String           @db.VarChar(80)
+  runtimeIdentifier String?          @db.VarChar(100)
+  isEnabled         Boolean          @default(true)
+  createdAt         DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @db.Timestamptz(6)
+  documents         RoomDocument[]
+  submissions       CodeSubmission[]
+}
+
+model Challenge {
+  id          String             @id @default(uuid()) @db.Uuid
+  roomId      String             @db.Uuid
+  createdById String             @db.Uuid
+  title       String             @db.VarChar(160)
+  status      ChallengeStatus    @default(DRAFT)
+  publishedAt DateTime?          @db.Timestamptz(6)
+  archivedAt  DateTime?          @db.Timestamptz(6)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime           @updatedAt @db.Timestamptz(6)
+  room        Room               @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdBy   User               @relation("ChallengeCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions    ChallengeVersion[]
+
+  @@index([roomId, status, createdAt])
+}
+
+model ChallengeVersion {
+  id          String           @id @default(uuid()) @db.Uuid
+  challengeId String           @db.Uuid
+  version     Int
+  statement   String           @db.Text
+  starterCode String?          @db.Text
+  createdById String           @db.Uuid
+  createdAt   DateTime         @default(now()) @db.Timestamptz(6)
+  challenge   Challenge        @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  createdBy   User             @relation("ChallengeVersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  testCases   TestCase[]
+  submissions CodeSubmission[]
+
+  @@unique([challengeId, version])
+  @@index([challengeId, createdAt])
+}
+
+model TestCase {
+  id                 String                @id @default(uuid()) @db.Uuid
+  challengeVersionId String                @db.Uuid
+  position           Int
+  input              String                @db.Text
+  expectedOutput     String                @db.Text
+  isHidden           Boolean               @default(false)
+  createdAt          DateTime              @default(now()) @db.Timestamptz(6)
+  challengeVersion   ChallengeVersion      @relation(fields: [challengeVersionId], references: [id], onDelete: Cascade)
+  executionResults   ExecutionTestResult[]
+  predictions        Prediction[]
+
+  @@unique([challengeVersionId, position])
+}
+
+model CodeSubmission {
+  id                 String              @id @default(uuid()) @db.Uuid
+  roomId             String              @db.Uuid
+  authorUserId       String              @db.Uuid
+  challengeVersionId String?             @db.Uuid
+  documentId         String?             @db.Uuid
+  languageId         String              @db.Uuid
+  sourceCode         String              @db.Text
+  sourceHash         String              @db.Char(64)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(6)
+  room               Room                @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  author             User                @relation("SubmissionAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+  challengeVersion   ChallengeVersion?   @relation(fields: [challengeVersionId], references: [id], onDelete: Restrict)
+  document           RoomDocument?       @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  language           ProgrammingLanguage @relation(fields: [languageId], references: [id], onDelete: Restrict)
+  executionAttempts  ExecutionAttempt[]
+  predictionRound    PredictionRound?
+
+  @@index([roomId, createdAt])
+  @@index([authorUserId, createdAt])
+  @@index([challengeVersionId, createdAt])
+}
+
+model ExecutionAttempt {
+  id            String                @id @default(uuid()) @db.Uuid
+  submissionId  String                @db.Uuid
+  attemptNumber Int
+  providerJobId String?               @unique @db.VarChar(128)
+  status        ExecutionStatus       @default(QUEUED)
+  stdout        String?               @db.Text
+  stderr        String?               @db.Text
+  compileOutput String?               @db.Text
+  exitCode      Int?
+  runTimeMs     Int?
+  memoryKb      Int?
+  createdAt     DateTime              @default(now()) @db.Timestamptz(6)
+  startedAt     DateTime?             @db.Timestamptz(6)
+  finishedAt    DateTime?             @db.Timestamptz(6)
+  submission    CodeSubmission        @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  testResults   ExecutionTestResult[]
+  scoreAward    ScoreAward?
+
+  @@unique([submissionId, attemptNumber])
+  @@index([status, createdAt])
+}
+
+model ExecutionTestResult {
+  id                 String           @id @default(uuid()) @db.Uuid
+  executionAttemptId String           @db.Uuid
+  testCaseId         String           @db.Uuid
+  outcome            TestOutcome
+  actualOutput       String?          @db.Text
+  errorMessage       String?          @db.Text
+  createdAt          DateTime         @default(now()) @db.Timestamptz(6)
+  executionAttempt   ExecutionAttempt @relation(fields: [executionAttemptId], references: [id], onDelete: Cascade)
+  testCase           TestCase         @relation(fields: [testCaseId], references: [id], onDelete: Restrict)
+
+  @@unique([executionAttemptId, testCaseId])
+  @@index([testCaseId])
+}
+
+model PredictionRound {
+  id           String                @id @default(uuid()) @db.Uuid
+  submissionId String                @unique @db.Uuid
+  status       PredictionRoundStatus @default(OPEN)
+  openedAt     DateTime              @default(now()) @db.Timestamptz(6)
+  lockedAt     DateTime?             @db.Timestamptz(6)
+  scoredAt     DateTime?             @db.Timestamptz(6)
+  voidedAt     DateTime?             @db.Timestamptz(6)
+  submission   CodeSubmission        @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  predictions  Prediction[]
+  scoreAward   ScoreAward?
+
+  @@index([status, openedAt])
+}
+
+model Prediction {
+  id                String            @id @default(uuid()) @db.Uuid
+  predictionRoundId String            @db.Uuid
+  testCaseId        String            @db.Uuid
+  predictedOutcome  PredictionOutcome
+  createdAt         DateTime          @default(now()) @db.Timestamptz(6)
+  predictionRound   PredictionRound   @relation(fields: [predictionRoundId], references: [id], onDelete: Cascade)
+  testCase          TestCase          @relation(fields: [testCaseId], references: [id], onDelete: Restrict)
+
+  @@unique([predictionRoundId, testCaseId])
+  @@index([testCaseId])
+}
+
+model ScoreAward {
+  id                       String           @id @default(uuid()) @db.Uuid
+  predictionRoundId        String           @unique @db.Uuid
+  executionAttemptId       String           @unique @db.Uuid
+  points                   Int
+  correctPredictionCount   Int
+  evaluatedPredictionCount Int
+  scoringRuleVersion       String           @db.VarChar(40)
+  createdAt                DateTime         @default(now()) @db.Timestamptz(6)
+  predictionRound          PredictionRound  @relation(fields: [predictionRoundId], references: [id], onDelete: Cascade)
+  executionAttempt         ExecutionAttempt @relation(fields: [executionAttemptId], references: [id], onDelete: Restrict)
+}

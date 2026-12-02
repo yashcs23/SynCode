@@ -1,0 +1,6 @@
+{
+  "name": "CoderRoom",
+  "description": "Real-time collaborative coding room with Monaco editor, Yjs sync, live chat, and Judge0 code execution.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
